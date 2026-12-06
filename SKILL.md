@@ -190,9 +190,9 @@ img.save("final/phone/poster_1.png", optimize=True)
 - 导出后逐张检查：PNG/JPG/JPEG 单张 ≤5MB（WEBP ≤200KB；超了转 JPG quality=88 或降采样）、文字不压主体、圆角自然。
 - 文案从 plan.md 的卖点提炼，短句化（≤12 字/行），禁止虚假功能描述。
 
-### 第 5 步：介绍视频（可选，用户要求"全套"或提到视频时制作）
+### 第 5 步：介绍视频——真视频制作（用户要求"全套"、提到视频/宣传视频时制作）
 
-AGC 后台共 4 个视频位（2026-11-22 实测，均 MOV/MP4、≤500MB、15 秒~2 分钟）：
+不是静态图轮播。参照 HarmonyOS 发布会宣传片的观感：AI 氛围镜头 + 真实操作实录 + 简洁卖点字卡，完整流水线制作。AGC 4 个视频位规格（2026-11-22 实测，均 MOV/MP4、≤500MB、15 秒~2 分钟）：
 
 | 视频位 | 分辨率/比例 | 备注 |
 | --- | --- | --- |
@@ -201,9 +201,49 @@ AGC 后台共 4 个视频位（2026-11-22 实测，均 MOV/MP4、≤500MB、15 �
 | 应用推荐视频 | 1600×1200 或 1200×900（4:3） | |
 | "更新截图/视频"中的视频 | 1920×1080（16:9） | |
 
-制作流程（幻灯片式介绍视频）：
+**5.1 分镜脚本**：基于 plan.md 卖点写 `promotion/video_storyboard.md`。典型 20-40 秒结构：AI 氛围片头 3-4 秒 → 应用实录（核心功能演示，交替卖点字卡）→ 应用 icon/名称收尾。每个镜头注明：内容、时长、素材来源（AI 生成 / 实录 / 字卡）。
 
-1. **工具**：ffmpeg。先 `ffmpeg -version` 检查；没有则下载静态构建解压到 `E:\tools\ffmpeg`（严禁装到 C 盘），本会话用绝对路径调用：
+**5.2 镜头素材——三类来源**：
+
+A. **应用实录**（免费必拍，宣传片主体）：
+
+```powershell
+hdc shell "screenrecord --time-limit 10 --bit-rate 8000000 /data/local/tmp/clip_func1.mp4"
+hdc file recv /data/local/tmp/clip_func1.mp4 .\promotion\video\raw\clip_func1.mp4
+```
+
+每个核心功能录 8-12 秒；操作放慢一拍（成片观感刚好）；录前清通知栏、固定模拟器窗口；录完 `hdc shell "rm /data/local/tmp/clip_*"` 清理设备。
+
+B. **AI 生成动态镜头**（片头氛围/空镜转场；2026-11-22 实测需 Key）：
+
+- Pollinations 视频接口：`GET https://gen.pollinations.ai/video/{URL编码英文prompt}?model=google/veo-3.1-fast&duration=4`，返回 MP4。模型可选 bytedance/seedance-2.0、alibaba/wan-3.0、kwaivgi/kling-v4.0-flash、lightricks/ltx-2.5-fast 等（`GET /video/models` 查实时列表）；支持 `image=` 参数传首帧做图生视频（可把成品海报/截图"动起来"）。
+- **实测：视频接口无 Key 返回 401；图片接口仍免费无 Key**。Key 获取：引导用户在 enter.pollinations.ai 注册创建 secret key（或设备授权流程：用户浏览器批准，Key 存 `~/.config/pollinations/agent-key`，权限 0600，严禁写入仓库/聊天/日志）。生成等待 30-120 秒，失败间隔 15 秒重试，最多 5 次。
+- 备选通道（用户已配 Key 则优先）：智谱 CogVideoX、阿里百炼万相 wanx、硅基流动——注册均有免费额度，让用户提供 Key 即可。
+- 空镜提示词：写氛围不写产品（光影流动、材质微距、宏观自然），必带 `cinematic, smooth camera movement, no text, no watermark`，配色贴品牌主色。
+
+C. **保底降级（完全无 Key 时）**：Pollinations 免费生大图 + ffmpeg `zoompan` 缓慢推拉模拟运镜（每帧 zoom +0.0005，单镜头 4 秒推幅 ≤10%），观感接近实拍空镜。**必须向用户言明这是降级方案，不是 AI 生成视频**。
+
+**5.3 剪辑合成**（ffmpeg；优先用已装的 `E:\tools\ffmpeg\ffmpeg-9.1-essentials_build\bin\ffmpeg.exe`，无则见 5.4）：
+
+1. 每镜头统一规格：`scale=W:H:force_original_aspect_ratio=increase,crop=W:H,setsar=1,fps=30`，trim 到分镜时长。
+2. 转场拼接：xfade 淡入淡出 0.5 秒（offset 依次递增"前段时长-0.5"）；AI 镜头与实录衔接处可用 0.3 秒叠化遮住色调差。
+3. 卖点字卡：drawtext（`C:/Windows/Fonts/msyh.ttc`，白字+柔和阴影），`enable='between(t,start,end)'` 控制出入时段，alpha 表达式做淡入淡出；字卡只出关键词（每行 ≤8 字）。
+4. BGM：默认无声；用户给音乐才 `-i bgm.mp3 -c:a aac -shortest`，提醒规避版权音乐。
+5. 导出：H.264 + yuv420p + 30fps + MP4，码率 10Mbps；时长铁律 15 秒~2 分钟、≤500MB。
+
+多镜头 xfade 骨架（视频素材版，两镜头示例，多镜头按 [v0][v1] 链式追加）：
+
+```powershell
+& E:\tools\ffmpeg\ffmpeg-9.1-essentials_build\bin\ffmpeg.exe `
+  -i .\promotion\video\raw\ai_intro.mp4 `
+  -i .\promotion\video\raw\clip_func1.mp4 `
+  -filter_complex "[0:v]trim=0:4,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30[v0];[1:v]trim=0:10,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30[v1];[v0][v1]xfade=transition=fade:duration=0.5:offset=3.5[vout]" `
+  -map "[vout]" -c:v libx264 -pix_fmt yuv420p -b:v 10M .\promotion\final\video\phone_intro.mp4
+```
+
+横版视频（平板/更新/推荐视频位）只换 scale/crop 尺寸（1920×1280、1920×1080 或 4:3）。
+
+**5.4 ffmpeg 获取**：`ffmpeg -version` 检查；无则下载静态构建解压到 `E:\tools\ffmpeg`（严禁装到 C 盘）：
 
 ```powershell
 New-Item -ItemType Directory -Path E:\tools -Force | Out-Null
@@ -212,23 +252,7 @@ Expand-Archive E:\tools\ffmpeg.zip -DestinationPath E:\tools\ffmpeg
 # 实际可执行文件在 E:\tools\ffmpeg\ffmpeg-x.x-essentials_build\bin\ffmpeg.exe
 ```
 
-2. **素材**：优先用第 4 步成品图（或模拟器截图），每张展示 3-4 秒。
-3. **时长铁律**：必须在 15 秒~2 分钟之间。5 张 × 4 秒 ≈ 20 秒即达标；张数多时缩短单张时长，不得超过 2 分钟，不得少于 15 秒。
-4. **转场与动效**：xfade 淡入淡出 0.5 秒；可加 zoompan 缓慢推近（每帧 zoom 递增约 0.0005）增加动感，禁止快速晃动/闪切。
-5. **音频**：默认无声。用户提供了 BGM 才合成（`-i bgm.mp3 -shortest`），并提醒用户规避版权音乐。
-6. **编码**：H.264 + yuv420p + 30fps + MP4，码率 8-12Mbps，目标 ≤500MB（该时长的短视频远达不到上限）。
-
-ffmpeg 命令骨架（两张图 xfade 示例，多张图按 [v0][v1] 链式追加 xfade，offset 依次递增"单张时长-0.5"）：
-
-```powershell
-& E:\tools\ffmpeg\ffmpeg-x.x-essentials_build\bin\ffmpeg.exe `
-  -loop 1 -t 4 -i .\promotion\final\phone\p1.jpg `
-  -loop 1 -t 4 -i .\promotion\final\phone\p2.jpg `
-  -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30[v0];[1:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30[v1];[v0][v1]xfade=transition=fade:duration=0.5:offset=3.5[vout]" `
-  -map "[vout]" -c:v libx264 -pix_fmt yuv420p -b:v 10M .\promotion\final\video\phone_intro.mp4
-```
-
-横版视频（平板/更新视频/推荐视频）只换 scale/crop 尺寸（1920×1280、1920×1080 或 4:3）。导出后核对：时长 15 秒~2 分钟、分辨率匹配视频位、≤500MB、ffprobe 或播放器可正常解码。
+**5.5 视频自检**：时长 15 秒~2 分钟；分辨率=视频位规格；≤500MB；ffprobe/播放器可正常解码；AI 镜头与实录色调衔接自然、无卡顿；字幕无错别字。
 
 ### 第 6 步：可选增强——网页绘图工具（可画连接器等）
 
@@ -258,6 +282,8 @@ promotion/
   plan.md          # 卖点、规格核实记录、风格选型
   shots/           # 模拟器原始截图
   bg/              # AI 生成背景（多风格、多 seed）
+  video_storyboard.md  # 视频分镜脚本（若产出视频）
+  video/raw/       # 视频原始镜头（实录 + AI 生成）
   final/phone/     # 手机端成品
   final/tablet/    # 平板端成品（若适用）
   final/pc/        # PC 端成品（若适用）
